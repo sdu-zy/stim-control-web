@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>八通道刺激研究控制台</title>
+<title>八通道台架控制台 V6</title>
 <style>
   :root{font:16px/1.5 system-ui,"Microsoft YaHei",sans-serif;color:#eaf2fa;background:#0b1524}
   *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(circle at 80% 0%,#193752 0,transparent 34%),#0b1524}
@@ -33,16 +33,16 @@
 </head>
 <body>
 <main>
-  <header><div class="eyebrow">ESP32-S3 · 八通道研究样机</div><h1>电刺激控制台</h1><p class="subtitle">蓝牙连接 · 通道轮询 · 双向脉冲控制</p></header>
+  <header><div class="eyebrow">ESP32-S3 · 八通道研究样机 · V6</div><h1>电刺激控制台</h1><p class="subtitle">仅供隔离假负载测试，禁止连接人体。单向脉冲存在净电荷。</p></header>
   <section class="panel" aria-labelledby="connectTitle">
     <h2 id="connectTitle">设备连接</h2>
-    <div class="row"><button class="primary" id="connect">连接 STIM-EXP</button><button class="secondary" id="disconnect" disabled>断开连接</button></div>
+    <div class="row"><button class="primary" id="connect">连接 STIM-EXP-V6</button><button class="secondary" id="disconnect" disabled>断开连接</button></div>
     <p id="error" role="status"></p>
   </section>
   <section class="panel" aria-labelledby="channelTitle">
     <h2 id="channelTitle">刺激通道 <span class="tag" id="count">已选 0 / 8</span></h2>
     <div class="channel-grid" id="channels"></div>
-    <p class="legend">循环刺激可同时选择多路；正向、反向刺激只选一路。</p>
+    <p class="legend">三种模式均可多选，按 1–8 路分时轮询。切换模式保留已选通道。</p>
   </section>
   <section class="panel" aria-labelledby="modeTitle">
     <h2 id="modeTitle">输出模式</h2>
@@ -51,7 +51,7 @@
       <button class="choice" data-mode="1" aria-pressed="false">正向刺激</button>
       <button class="choice" data-mode="2" aria-pressed="false">反向刺激</button>
     </div>
-    <p class="legend">正向和反向为固定一路、固定方向的持续直流输出，用于电阻负载标定；循环刺激保持双向短脉冲。</p>
+    <p class="legend">每路每 20 ms 轮到一次。正向或反向输出一个 800 µs 单相脉冲，循环模式正反各 800 µs。未选通道保持关闭。</p>
   </section>
   <section class="panel" aria-labelledby="levelTitle">
     <div class="level-head"><h2 id="levelTitle">目标峰值电流</h2><div class="level-big"><span id="levelText">0</span> <small>mA</small></div></div>
@@ -83,6 +83,7 @@
   </section>
 </main>
 <script>
+const PROTOCOL=6;
 const SERVICE='7c9e7c00-28da-4f3f-91bd-410000000301';
 const COMMAND='7c9e7c00-28da-4f3f-91bd-410000000302';
 const STATUS='7c9e7c00-28da-4f3f-91bd-410000000303';
@@ -98,7 +99,7 @@ function selectedDuration(){
 function formatSeconds(n){return `${Math.floor(n/60)} 分 ${String(n%60).padStart(2,'0')} 秒`;}
 for(let i=0;i<8;i++){
   const b=document.createElement('button');b.className='channel';b.textContent=`${i+1} 路`;b.type='button';
-  b.setAttribute('aria-pressed','false');b.onclick=()=>{const wasRunning=running;const bit=1<<i;mask=mode===0?mask^bit:(mask===bit?0:bit);if(running&&mask===0){running=false;$('level').value=0;}render();if(wasRunning)send();};$('channels').append(b);
+  b.setAttribute('aria-pressed','false');b.onclick=()=>{const wasRunning=running;mask^=1<<i;if(running&&mask===0){running=false;$('level').value=0;}render();if(wasRunning)send();};$('channels').append(b);
 }
 function render(){
   const ok=online();$('connect').disabled=ok;$('disconnect').disabled=!ok;
@@ -118,7 +119,7 @@ function render(){
 function message(s){$('error').textContent=s;}
 function reset(s){clearInterval(timer);timer=null;running=false;sessionDuration=0;cmd=status=null;$('level').value=0;render();$('sSession').textContent='未启动';$('sOutput').textContent='关闭';$('sTime').textContent='未启用';message(s);}
 function showStatus(reply){
-  if(reply.byteLength<13||reply.getUint8(0)!==5)throw Error('设备协议版本不匹配，请烧录新版固件');
+  if(reply.byteLength!==13||reply.getUint8(0)!==PROTOCOL)throw Error('设备协议版本不匹配，请核对 V6 固件');
   const auth=reply.getUint8(7),fault=reply.getUint8(8),timed=reply.getUint8(9),reason=reply.getUint8(12);
   $('sSession').textContent=fault?'定时故障，需复位':auth?'运行中':reason===1?'定时完成':reason===4?'已停止':'未启动';
   $('sOutput').textContent=reply.getUint8(3)?`开启 · ${reply.getUint8(5)} mA 目标值`:'关闭';
@@ -131,7 +132,7 @@ async function exchange(){
   busy=true;
   try{
     const sendingRun=running;
-    const packet=sendingRun?Uint8Array.of(5,mask,Number($('level').value),mode,1,sessionDuration&255,sessionDuration>>8):Uint8Array.of(5,0,0,0,0,0,0);
+    const packet=sendingRun?Uint8Array.of(PROTOCOL,mask,Number($('level').value),mode,1,sessionDuration&255,sessionDuration>>8):Uint8Array.of(PROTOCOL,0,0,0,0,0,0);
     if(cmd.writeValueWithResponse)await cmd.writeValueWithResponse(packet);else await cmd.writeValue(packet);
     const reply=await status.readValue();
     const {auth,fault,reason}=showStatus(reply);
@@ -149,19 +150,27 @@ function send(){exchange();}
 $('connect').onclick=async()=>{
   try{
     if(!navigator.bluetooth)throw Error('请用支持 Web Bluetooth 的 Chrome/Edge，从 HTTPS 或本机 localhost 打开页面。');
-    device=await navigator.bluetooth.requestDevice({filters:[{name:'STIM-EXP'}],optionalServices:[SERVICE]});
-    device.addEventListener('gattserverdisconnected',()=>reset('蓝牙断开。'),{once:true});
+    $('connect').disabled=true;
+    device=await navigator.bluetooth.requestDevice({filters:[{name:'STIM-EXP-V6'}],optionalServices:[SERVICE]});
+    device.addEventListener('gattserverdisconnected',e=>{if(e.target===device)reset('蓝牙断开。');},{once:true});
     const server=await device.gatt.connect(),svc=await server.getPrimaryService(SERVICE);
-    cmd=await svc.getCharacteristic(COMMAND);status=await svc.getCharacteristic(STATUS);
+    const reader=await svc.getCharacteristic(STATUS);
+    showStatus(await reader.readValue());
+    cmd=await svc.getCharacteristic(COMMAND);
+    status=reader;
     render();message('已连接。选择通路、刺激方式和电流档位，然后点击开始。');
     timer=setInterval(()=>{if(running)send();},500);
-  }catch(e){reset(`连接失败：${e.message}`);}
+  }catch(e){
+    const failed=device;device=null;
+    if(failed?.gatt?.connected)failed.gatt.disconnect();
+    reset(`连接失败：${e.message}`);
+  }
 };
 $('disconnect').onclick=async()=>{running=false;$('level').value=0;await exchange();device?.gatt?.disconnect();reset('已断开。');};
 $('start').onclick=()=>{const duration=selectedDuration();if(!online()||!mask||Number($('level').value)===0||duration<0)return;sessionDuration=duration;running=true;render();send();};
 $('stop').onclick=()=>{running=false;$('level').value=0;render();send();};
 $('level').oninput=()=>{render();if(running)send();};
-$('modes').onclick=e=>{const b=e.target.closest('button[data-mode]');if(!b)return;const wasRunning=running;mode=Number(b.dataset.mode);if(mode!==0&&(mask&(mask-1))){mask=0;if(running){running=false;$('level').value=0;}}render();if(online()&&wasRunning)send();};
+$('modes').onclick=e=>{const b=e.target.closest('button[data-mode]');if(!b)return;const wasRunning=running;mode=Number(b.dataset.mode);render();if(online()&&wasRunning)send();};
 $('timerEnable').onchange=render;
 $('timerMinutes').oninput=render;
 $('timerSeconds').oninput=render;

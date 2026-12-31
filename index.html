@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>八通道台架控制台 V8</title>
+<title>八通道台架控制台 V9</title>
 <style>
   :root{font:16px/1.5 system-ui,"Microsoft YaHei",sans-serif;color:#eaf2fa;background:#0b1524}
   *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(circle at 80% 0%,#193752 0,transparent 34%),#0b1524}
@@ -35,13 +35,14 @@
   .presets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
   .presets button{min-height:44px;padding:6px 1px;font-size:16px;font-variant-numeric:tabular-nums}
   .presets button small{display:block;font-size:12px;font-weight:450;color:#abc6db}
-  .presets button.selected:disabled{opacity:1}
+  .presets button.selected:disabled{opacity:1}.presets button[hidden]{display:none}
   .plot{margin-top:14px;border:1px solid #2b465d;background:#0d1a2b;border-radius:12px;padding:11px 12px 8px}
   .plot-head,.plot-axis{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px;color:#b4c8dc;font-size:12px}
   .plot-head strong{font-size:14px;color:#eef8ff}.plot-axis{color:#a4b9cc;font-variant-numeric:tabular-nums}
   svg{display:block;width:100%;height:62px;margin-top:3px}
   .trace{stroke-width:2;vector-effect:non-scaling-stroke;fill:none;stroke-linejoin:round}
-  #waveInfo{font-size:13px;line-height:1.65;color:#bed4e6;margin:9px 0 0}
+  #frameInfo{font-size:14px;font-weight:650;line-height:1.5;color:#e2f1ff;margin:10px 0 0}
+  #waveInfo{font-size:13px;line-height:1.65;color:#bed4e6;margin:5px 0 0}
   #loadCheck{margin-top:10px;font-size:14px;color:#ffd599}#loadCheck[hidden]{display:none}
   #confirmLoad{flex:none}.timer-fields{flex-wrap:wrap}
   @media(max-width:340px){.presets{gap:4px}.presets button small{font-size:11px}.preset-head{flex-wrap:wrap}}
@@ -50,10 +51,10 @@
 </head>
 <body>
 <main>
-  <header><div class="eyebrow">ESP32-S3 · 八通道研究样机 · V8</div><h1>电刺激控制台</h1><p class="subtitle">仅供隔离假负载测试，禁止连接人体。单向脉冲存在净电荷。</p></header>
+  <header><div class="eyebrow">ESP32-S3 · 八通道研究样机 · V9</div><h1>电刺激控制台</h1><p class="subtitle">仅供隔离假负载测试，禁止连接人体。单向脉冲存在净电荷。</p></header>
   <section class="panel" aria-labelledby="connectTitle">
     <h2 id="connectTitle">设备连接</h2>
-    <div class="row"><button class="primary" id="connect">连接 STIM-EXP-V8</button><button class="secondary" id="disconnect" disabled>断开连接</button></div>
+    <div class="row"><button class="primary" id="connect">连接 STIM-EXP-V9</button><button class="secondary" id="disconnect" disabled>断开连接</button></div>
     <p id="error" role="status"></p>
   </section>
   <section class="panel" aria-labelledby="channelTitle">
@@ -86,6 +87,7 @@
         <path class="trace" id="forwardTrace" stroke="#65d8ff"/><path class="trace" id="reverseTrace" stroke="#ffbf79"/>
       </svg>
       <div class="plot-axis"><span>0</span><span>0.5</span><span>1.0</span><span>1.5</span><span>2.0</span><span>2.5 ms</span></div>
+      <p id="frameInfo"></p>
       <p id="waveInfo" aria-live="polite"></p>
     </div>
     <p class="legend">升压电源需在板外调整，网页不控制或测量电压。每次只改一个变量，便于比较。</p>
@@ -121,7 +123,7 @@
   </section>
 </main>
 <script>
-const PROTOCOL=8;
+const PROTOCOL=9;
 const SERVICE='7c9e7c00-28da-4f3f-91bd-410000000301';
 const COMMAND='7c9e7c00-28da-4f3f-91bd-410000000302';
 const STATUS='7c9e7c00-28da-4f3f-91bd-410000000303';
@@ -132,10 +134,14 @@ let generation=0,sessionId=0,ready=false,connecting=false,stopping=false;
 let inFlight=false,queued=null,pausedRequest=null,closing=false;
 const online=()=>!!(device?.gatt?.connected&&cmd&&status);
 // Keep the original 20 ms frame, 2.5 ms slot and at least 140 µs of tail.
-const counts=[8,4,2,1],phases=[400,600,800,1000];
+const counts=[8,4,2,1],phases=[400,600,800,1000,1200,1400,1600,1800];
 let parts=8,phaseUs=800;
-const valid=(n,t)=>counts.includes(n)&&phases.includes(t)&&t%n===0&&t/n>=50&&
-  100+2*(t+(n-1)*40)+100+140<=2500;
+function valid(n,t,dir=mode){
+  if(![0,1,2].includes(dir)||!counts.includes(n)||!phases.includes(t)||t%n||t/n<50)return false;
+  const group=t+(n-1)*40;
+  if(dir===0)return t<=1000&&100+2*group+100+140<=2500;
+  return 100+group+140<=2500;
+}
 const loadConfirmed=()=>phaseUs<=800||$('confirmLoad').checked;
 function setWave(n,t){
   if(running||stopping||closing||!valid(n,t))return;
@@ -161,6 +167,7 @@ function drawWave(){
     const forCount=id==='segments';
     [...$(id).children].forEach((b,i)=>{
       const v=list[i],on=current===v,allowed=forCount?valid(v,phaseUs):valid(parts,v);
+      b.hidden=!forCount&&mode===0&&v>1000;
       b.disabled=locked||!allowed;
       b.classList.toggle('selected',on);b.setAttribute('aria-pressed',String(on));
       b.children[0].textContent=forCount?v+' 段':(v*polarities/200)+'%';
@@ -171,10 +178,14 @@ function drawWave(){
   $('baseline').disabled=locked;
   $('loadCheck').hidden=phaseUs<=800;
   $('confirmLoad').disabled=locked;
-  $('presetHint').textContent=locked?'本次时序已锁定。停止并归零后可换组，暂停期间不能改。':
-    phaseUs===1000?'1000 µs 仅支持 1 或 2 段。选回 800 µs 或更短即可使用 4 或 8 段。':
-    parts>=4?'若要对照 1000 µs，请先选 1 或 2 段，以保留时隙末尾的关断时间。':
-    '每相总导通时间相同时，减少分段只改变接通次数和单段宽度，段间总空档会缩短。';
+  const singleOnly=!valid(parts,phaseUs,0);
+  $('presetHint').textContent=locked?
+    (singleOnly?'当前时序仅限单向。停止并归零后可切换到循环模式。':'本次时序已锁定。停止并归零后可换组，暂停期间不能改。'):
+    singleOnly?'此组合仅限单向。切回循环时会保留段数，每相恢复为 800 µs。':
+    mode!==0?'每帧只输出一相。第二排为单向专用的 1200–1800 µs 档。':
+    phaseUs===1000?'循环 1000 µs 仅支持 1 或 2 段。选回 800 µs 或更短即可使用 4 或 8 段。':
+    parts>=4?'循环 1000 µs 仅支持 1 或 2 段。切到正向或反向可查看单向加长档。':
+    '总导通时间相同时，分段越少，单段越长，段间关断的总时间越短。';
   $('segmentInfo').textContent='每相 '+parts+' × '+width+' µs';
   function trace(offset,y){
     let d='';
@@ -184,6 +195,7 @@ function drawWave(){
   $('forwardTrace').setAttribute('d',mode===2?'':trace(100,8));
   $('reverseTrace').setAttribute('d',mode===1?'':trace(mode===0?200+group:100,56));
   const tail=2500-100-polarities*group-(mode===0?100:0);
+  $('frameInfo').textContent='单路每帧共 '+parts*polarities+' 段，累计导通 '+total+' µs';
   $('waveInfo').textContent='单路整帧 '+total/200+'% · 时隙内 '+total/25+'% · 每秒接通 '+parts*polarities*50+' 次。'+
     '切路后等待 100 µs，'+(mode===0?'换向关断 100 µs，':'')+'末尾关断 '+tail+' µs。';
 }
@@ -213,7 +225,11 @@ function render(){
     '默认不定时；需要自动停止时再启用并设定时长。';
   $('count').textContent=`已选 ${mask.toString(2).replaceAll('0','').length} / 8`;
   [...$('channels').children].forEach((b,i)=>{const on=!!(mask&(1<<i));b.classList.toggle('selected',on);b.setAttribute('aria-pressed',String(on));});
-  [...$('modes').children].forEach(b=>{const on=Number(b.dataset.mode)===mode;b.classList.toggle('selected',on);b.setAttribute('aria-pressed',String(on));});
+  [...$('modes').children].forEach(b=>{
+    const dir=Number(b.dataset.mode),on=dir===mode;
+    b.disabled=stopping||closing||(running&&!valid(parts,phaseUs,dir));
+    b.classList.toggle('selected',on);b.setAttribute('aria-pressed',String(on));
+  });
   $('levelText').textContent=$('level').value;$('sLink').textContent=ok?'已连接':'未连接';
 }
 function message(s){$('error').textContent=s;}
@@ -226,7 +242,7 @@ function reset(s){
   $('sTime').textContent='未启用';message(s);
 }
 function showStatus(reply){
-  if(reply.byteLength!==20||reply.getUint8(0)!==PROTOCOL)throw Error('设备协议版本不匹配，请核对 V8 固件和网页');
+  if(reply.byteLength!==20||reply.getUint8(0)!==PROTOCOL)throw Error('设备协议版本不匹配，请核对 V9 固件和网页');
   const auth=reply.getUint8(7),fault=reply.getUint8(8),timed=reply.getUint8(9),reason=reply.getUint8(12);
   const id=reply.getUint32(13,true);
   if(!id)throw Error('设备会话编号无效');
@@ -346,7 +362,7 @@ $('connect').onclick=async()=>{
   connecting=true;render();
   try{
     if(!navigator.bluetooth)throw Error('请用支持 Web Bluetooth 的 Chrome/Edge，从 HTTPS 或本机 localhost 打开页面。');
-    const selected=await navigator.bluetooth.requestDevice({filters:[{name:'STIM-EXP-V8'}],optionalServices:[SERVICE]});
+    const selected=await navigator.bluetooth.requestDevice({filters:[{name:'STIM-EXP-V9'}],optionalServices:[SERVICE]});
     if(epoch!==generation)return;
     device=selected;
     selected.addEventListener('gattserverdisconnected',()=>{if(epoch===generation)reset('蓝牙断开。');},{once:true});
@@ -379,7 +395,21 @@ $('start').onclick=()=>{
 };
 $('stop').onclick=requestStop;
 $('level').oninput=()=>{render();update();};
-$('modes').onclick=e=>{const b=e.target.closest('button[data-mode]');if(!b)return;mode=Number(b.dataset.mode);render();update();};
+$('modes').onclick=e=>{
+  const b=e.target.closest('button[data-mode]');
+  if(!b||b.disabled||stopping||closing)return;
+  const dir=Number(b.dataset.mode);
+  if(![0,1,2].includes(dir)||dir===mode)return;
+  const restore=!valid(parts,phaseUs,dir);
+  if(restore){
+    if(running||dir!==0)return;
+    phaseUs=800;
+  }
+  if(!running)$('confirmLoad').checked=false;
+  mode=dir;render();
+  if(restore)$('presetHint').textContent='已切回循环，保留 '+parts+' 段，每相恢复为 800 µs。';
+  update();
+};
 $('timerEnable').onchange=render;
 $('timerMinutes').oninput=render;
 $('timerSeconds').oninput=render;

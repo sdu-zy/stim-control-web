@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>八通道台架控制台 V6</title>
+<title>八通道台架控制台 V8</title>
 <style>
   :root{font:16px/1.5 system-ui,"Microsoft YaHei",sans-serif;color:#eaf2fa;background:#0b1524}
   *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(circle at 80% 0%,#193752 0,transparent 34%),#0b1524}
@@ -28,15 +28,32 @@
   .status-line span:first-child{color:#9fb4c7}.status-line strong{text-align:right}.tag{display:inline-block;padding:4px 9px;border-radius:8px;background:#23425a;color:#c7ecff;font-size:13px}
   .notice{color:#b8c8d8;font-size:13px;line-height:1.7;margin:12px 1px 0}.notice strong{color:#f8d692}
   #error{color:#ffd29b;white-space:pre-wrap;min-height:1.4em}a{color:#84d2ff}
+  .preset-head{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:10px}
+  .preset-head h2{margin:0}.reset-wave{border:0;background:none;color:#93d8ff;font-size:13px;font-weight:600;padding:4px;min-height:36px}
+  .preset-label{display:flex;align-items:center;justify-content:space-between;font-size:14px;font-weight:650;gap:8px;margin:12px 0 7px}
+  .preset-label small{font-size:12px;font-weight:400;color:#a6bdd2}
+  .presets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+  .presets button{min-height:44px;padding:6px 1px;font-size:16px;font-variant-numeric:tabular-nums}
+  .presets button small{display:block;font-size:12px;font-weight:450;color:#abc6db}
+  .presets button.selected:disabled{opacity:1}
+  .plot{margin-top:14px;border:1px solid #2b465d;background:#0d1a2b;border-radius:12px;padding:11px 12px 8px}
+  .plot-head,.plot-axis{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:4px;color:#b4c8dc;font-size:12px}
+  .plot-head strong{font-size:14px;color:#eef8ff}.plot-axis{color:#a4b9cc;font-variant-numeric:tabular-nums}
+  svg{display:block;width:100%;height:62px;margin-top:3px}
+  .trace{stroke-width:2;vector-effect:non-scaling-stroke;fill:none;stroke-linejoin:round}
+  #waveInfo{font-size:13px;line-height:1.65;color:#bed4e6;margin:9px 0 0}
+  #loadCheck{margin-top:10px;font-size:14px;color:#ffd599}#loadCheck[hidden]{display:none}
+  #confirmLoad{flex:none}.timer-fields{flex-wrap:wrap}
+  @media(max-width:340px){.presets{gap:4px}.presets button small{font-size:11px}.preset-head{flex-wrap:wrap}}
   @media(max-width:440px){.panel{padding:16px}.choice-grid{gap:6px}.choice{font-size:14px;padding:8px 4px}.channel-grid{gap:7px}}
 </style>
 </head>
 <body>
 <main>
-  <header><div class="eyebrow">ESP32-S3 · 八通道研究样机 · V6</div><h1>电刺激控制台</h1><p class="subtitle">仅供隔离假负载测试，禁止连接人体。单向脉冲存在净电荷。</p></header>
+  <header><div class="eyebrow">ESP32-S3 · 八通道研究样机 · V8</div><h1>电刺激控制台</h1><p class="subtitle">仅供隔离假负载测试，禁止连接人体。单向脉冲存在净电荷。</p></header>
   <section class="panel" aria-labelledby="connectTitle">
     <h2 id="connectTitle">设备连接</h2>
-    <div class="row"><button class="primary" id="connect">连接 STIM-EXP-V6</button><button class="secondary" id="disconnect" disabled>断开连接</button></div>
+    <div class="row"><button class="primary" id="connect">连接 STIM-EXP-V8</button><button class="secondary" id="disconnect" disabled>断开连接</button></div>
     <p id="error" role="status"></p>
   </section>
   <section class="panel" aria-labelledby="channelTitle">
@@ -51,7 +68,27 @@
       <button class="choice" data-mode="1" aria-pressed="false">正向刺激</button>
       <button class="choice" data-mode="2" aria-pressed="false">反向刺激</button>
     </div>
-    <p class="legend">每路每 20 ms 轮到一次。正向或反向输出一个 800 µs 单相脉冲，循环模式正反各 800 µs。未选通道保持关闭。</p>
+    <p class="legend">循环为先正后反，单向只输出一相。每路每 20 ms 轮到一次，未选通道保持关闭。</p>
+  </section>
+  <section class="panel" aria-labelledby="waveTitle">
+    <div class="preset-head"><h2 id="waveTitle">波形对照</h2><button type="button" class="reset-wave" id="baseline">恢复 V7 时序</button></div>
+    <div class="preset-label" id="segmentLabel">每相接通次数 <small>段间关断 40 µs</small></div>
+    <div class="presets" id="segments" role="group" aria-labelledby="segmentLabel"></div>
+    <div class="preset-label" id="dutyLabel">单路整帧占空比 <small>下方为每相导通时间</small></div>
+    <div class="presets" id="duties" role="group" aria-labelledby="dutyLabel"></div>
+    <p class="legend" id="presetHint"></p>
+    <label id="loadCheck" class="timer-toggle" hidden><input type="checkbox" id="confirmLoad" autocomplete="off">加长档仅供台架。我已确认只接隔离假负载，未连接人体。</label>
+    <div class="plot">
+      <div class="plot-head"><strong id="segmentInfo"></strong><span>时隙示意 · 非实测</span></div>
+      <svg viewBox="0 0 500 64" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M100 4V60 M200 4V60 M300 4V60 M400 4V60" stroke="#25435b" stroke-dasharray="3 3"/>
+        <path d="M0 32H500" stroke="#65809a" class="trace"/>
+        <path class="trace" id="forwardTrace" stroke="#65d8ff"/><path class="trace" id="reverseTrace" stroke="#ffbf79"/>
+      </svg>
+      <div class="plot-axis"><span>0</span><span>0.5</span><span>1.0</span><span>1.5</span><span>2.0</span><span>2.5 ms</span></div>
+      <p id="waveInfo" aria-live="polite"></p>
+    </div>
+    <p class="legend">升压电源需在板外调整，网页不控制或测量电压。每次只改一个变量，便于比较。</p>
   </section>
   <section class="panel" aria-labelledby="levelTitle">
     <div class="level-head"><h2 id="levelTitle">目标峰值电流</h2><div class="level-big"><span id="levelText">0</span> <small>mA</small></div></div>
@@ -78,18 +115,78 @@
     <div class="status-line"><span>蓝牙</span><strong id="sLink">未连接</strong></div>
     <div class="status-line"><span>会话</span><strong id="sSession">未启动</strong></div>
     <div class="status-line"><span>输出</span><strong id="sOutput">关闭</strong></div>
+    <div class="status-line"><span>固件确认</span><strong id="sPreset">未下发</strong></div>
     <div class="status-line"><span>定时</span><strong id="sTime">未启用</strong></div>
     <p class="legend"><a href="README_STIM_EXPERIMENT.md" target="_blank" rel="noopener">实验操作与设备说明</a></p>
   </section>
 </main>
 <script>
-const PROTOCOL=6;
+const PROTOCOL=8;
 const SERVICE='7c9e7c00-28da-4f3f-91bd-410000000301';
 const COMMAND='7c9e7c00-28da-4f3f-91bd-410000000302';
 const STATUS='7c9e7c00-28da-4f3f-91bd-410000000303';
 const $=id=>document.getElementById(id);
-let device,cmd,status,timer,busy=false,queued=false,running=false,mask=0,mode=0,sessionDuration=0;
+let device,cmd,status,timer,running=false,mask=0,mode=0,sessionDuration=0;
+const STOP=0,START=1,UPDATE=2,KEEPALIVE=3;
+let generation=0,sessionId=0,ready=false,connecting=false,stopping=false;
+let inFlight=false,queued=null,pausedRequest=null,closing=false;
 const online=()=>!!(device?.gatt?.connected&&cmd&&status);
+// Keep the original 20 ms frame, 2.5 ms slot and at least 140 µs of tail.
+const counts=[8,4,2,1],phases=[400,600,800,1000];
+let parts=8,phaseUs=800;
+const valid=(n,t)=>counts.includes(n)&&phases.includes(t)&&t%n===0&&t/n>=50&&
+  100+2*(t+(n-1)*40)+100+140<=2500;
+const loadConfirmed=()=>phaseUs<=800||$('confirmLoad').checked;
+function setWave(n,t){
+  if(running||stopping||closing||!valid(n,t))return;
+  if(parts!==n||phaseUs!==t)$('confirmLoad').checked=false;
+  parts=n;phaseUs=t;render();
+}
+function addChoices(id,values,select){
+  for(const v of values){
+    const b=document.createElement('button');b.type='button';b.className='choice';b.onclick=()=>select(v);
+    const title=document.createElement('span'),sub=document.createElement('small');
+    b.append(title);b.append(sub);$(id).append(b);
+  }
+}
+addChoices('segments',counts,v=>setWave(v,phaseUs));
+addChoices('duties',phases,v=>setWave(parts,v));
+$('baseline').onclick=()=>setWave(8,800);
+$('confirmLoad').checked=false;
+$('confirmLoad').onchange=()=>{if(phaseUs>800&&!loadConfirmed()&&running)requestStop();else render();};
+function drawWave(){
+  const locked=running||stopping||closing,polarities=mode===0?2:1;
+  const total=phaseUs*polarities,width=phaseUs/parts,group=phaseUs+(parts-1)*40;
+  function buttons(id,list,current){
+    const forCount=id==='segments';
+    [...$(id).children].forEach((b,i)=>{
+      const v=list[i],on=current===v,allowed=forCount?valid(v,phaseUs):valid(parts,v);
+      b.disabled=locked||!allowed;
+      b.classList.toggle('selected',on);b.setAttribute('aria-pressed',String(on));
+      b.children[0].textContent=forCount?v+' 段':(v*polarities/200)+'%';
+      b.children[1].textContent=forCount?phaseUs/v+' µs/段':v+' µs';
+    });
+  }
+  buttons('segments',counts,parts);buttons('duties',phases,phaseUs);
+  $('baseline').disabled=locked;
+  $('loadCheck').hidden=phaseUs<=800;
+  $('confirmLoad').disabled=locked;
+  $('presetHint').textContent=locked?'本次时序已锁定。停止并归零后可换组，暂停期间不能改。':
+    phaseUs===1000?'1000 µs 仅支持 1 或 2 段。选回 800 µs 或更短即可使用 4 或 8 段。':
+    parts>=4?'若要对照 1000 µs，请先选 1 或 2 段，以保留时隙末尾的关断时间。':
+    '每相总导通时间相同时，减少分段只改变接通次数和单段宽度，段间总空档会缩短。';
+  $('segmentInfo').textContent='每相 '+parts+' × '+width+' µs';
+  function trace(offset,y){
+    let d='';
+    for(let i=0;i<parts;i++)d+='M'+((offset+i*(width+40))/5)+' 32V'+y+'h'+(width/5)+'V32';
+    return d;
+  }
+  $('forwardTrace').setAttribute('d',mode===2?'':trace(100,8));
+  $('reverseTrace').setAttribute('d',mode===1?'':trace(mode===0?200+group:100,56));
+  const tail=2500-100-polarities*group-(mode===0?100:0);
+  $('waveInfo').textContent='单路整帧 '+total/200+'% · 时隙内 '+total/25+'% · 每秒接通 '+parts*polarities*50+' 次。'+
+    '切路后等待 100 µs，'+(mode===0?'换向关断 100 µs，':'')+'末尾关断 '+tail+' µs。';
+}
 function selectedDuration(){
   if(!$('timerEnable').checked)return 0;
   const m=Number($('timerMinutes').value),s=Number($('timerSeconds').value);
@@ -99,12 +196,15 @@ function selectedDuration(){
 function formatSeconds(n){return `${Math.floor(n/60)} 分 ${String(n%60).padStart(2,'0')} 秒`;}
 for(let i=0;i<8;i++){
   const b=document.createElement('button');b.className='channel';b.textContent=`${i+1} 路`;b.type='button';
-  b.setAttribute('aria-pressed','false');b.onclick=()=>{const wasRunning=running;mask^=1<<i;if(running&&mask===0){running=false;$('level').value=0;}render();if(wasRunning)send();};$('channels').append(b);
+  b.setAttribute('aria-pressed','false');
+  b.onclick=()=>{mask^=1<<i;if(running&&!mask){requestStop();return;}render();update();};
+  $('channels').append(b);
 }
 function render(){
-  const ok=online();$('connect').disabled=ok;$('disconnect').disabled=!ok;
+  drawWave();
+  const ok=online();$('connect').disabled=ok||connecting;$('disconnect').disabled=!ok||closing;
   const duration=selectedDuration();
-  $('start').disabled=!ok||running||mask===0||Number($('level').value)===0||duration<0;$('stop').disabled=!ok||!running;
+  $('start').disabled=!ok||!ready||running||stopping||closing||!valid(parts,phaseUs)||!loadConfirmed()||mask===0||Number($('level').value)===0||duration<0;$('stop').disabled=!ok||!running;
   $('timerEnable').disabled=running;
   $('timerMinutes').disabled=running||!$('timerEnable').checked;
   $('timerSeconds').disabled=running||!$('timerEnable').checked;
@@ -117,64 +217,173 @@ function render(){
   $('levelText').textContent=$('level').value;$('sLink').textContent=ok?'已连接':'未连接';
 }
 function message(s){$('error').textContent=s;}
-function reset(s){clearInterval(timer);timer=null;running=false;sessionDuration=0;cmd=status=null;$('level').value=0;render();$('sSession').textContent='未启动';$('sOutput').textContent='关闭';$('sTime').textContent='未启用';message(s);}
+function reset(s){
+  ++generation; clearInterval(timer);timer=null;
+  running=connecting=stopping=inFlight=closing=ready=false;
+  sessionDuration=sessionId=0;queued=pausedRequest=null;cmd=status=device=null;
+  $('confirmLoad').checked=false;$('sPreset').textContent='未下发';
+  $('level').value=0;render();$('sSession').textContent='未启动';$('sOutput').textContent='关闭';
+  $('sTime').textContent='未启用';message(s);
+}
 function showStatus(reply){
-  if(reply.byteLength!==13||reply.getUint8(0)!==PROTOCOL)throw Error('设备协议版本不匹配，请核对 V6 固件');
+  if(reply.byteLength!==20||reply.getUint8(0)!==PROTOCOL)throw Error('设备协议版本不匹配，请核对 V8 固件和网页');
   const auth=reply.getUint8(7),fault=reply.getUint8(8),timed=reply.getUint8(9),reason=reply.getUint8(12);
-  $('sSession').textContent=fault?'定时故障，需复位':auth?'运行中':reason===1?'定时完成':reason===4?'已停止':'未启动';
+  const id=reply.getUint32(13,true);
+  if(!id)throw Error('设备会话编号无效');
+  if(auth&&!fault){
+    const n=reply.getUint8(17),t=reply.getUint16(18,true);
+    if(!valid(n,t)||n!==parts||t!==phaseUs)throw Error('固件回传时序与所选不一致');
+    $('sPreset').textContent='每相 '+n+' × '+t/n+' µs';
+  }else $('sPreset').textContent='未下发';
+  ready=!!reply.getUint8(2)&&!fault;
+  let detail='';
+  if(fault){
+    const faults=['','中断入口迟到','计数器读取失败','中断处理超时','下一边沿余量不足','闹钟设置失败','设置闹钟后超时','时序状态异常'];
+    const events=['切换通道','第一相接通','第一相关断','第二相接通','第二相关断'];
+    const location=reply.getUint8(17),part=location&15,lag=reply.getUint8(19);
+    detail='定时故障，需复位检查。'+(faults[fault]||'未知故障')+'，第 '+(location>>4)+' 路'+
+      (part?'第 '+part+' 段':'')+'，'+(events[reply.getUint8(18)]||'未知边沿')+
+      (fault===2?'':'，延迟 '+(lag===255?'≥':'')+lag+' µs')+'。';
+  }else if(reason===5||!ready)detail='DAC 未就绪，输出已锁定，请检查设备。';
+  else if(reason===1)detail='设定时长已完成，输出已关闭。';
+  else if(reason===2)detail='连接或保活超时，输出已关闭。';
+  else if(reason===4)detail='已停止，输出已关闭。';
+  $('sSession').textContent=fault?'定时故障，需复位':!ready?'DAC 故障，需检查':auth?'运行中':
+    reason===1?'定时完成':reason===2?'已失联停止':reason===4?'已停止':'未启动';
   $('sOutput').textContent=reply.getUint8(3)?`开启 · ${reply.getUint8(5)} mA 目标值`:'关闭';
   $('sTime').textContent=auth?(timed?formatSeconds(reply.getUint16(10,true)):'未启用'):(reason===1?'已完成':'未启用');
-  return {auth,fault,reason};
+  return {id,auth,detail};
 }
-async function exchange(){
-  if(!online())return;
-  if(busy){queued=true;return;}
-  busy=true;
-  try{
-    const sendingRun=running;
-    const packet=sendingRun?Uint8Array.of(PROTOCOL,mask,Number($('level').value),mode,1,sessionDuration&255,sessionDuration>>8):Uint8Array.of(PROTOCOL,0,0,0,0,0,0);
-    if(cmd.writeValueWithResponse)await cmd.writeValueWithResponse(packet);else await cmd.writeValue(packet);
-    const reply=await status.readValue();
-    const {auth,fault,reason}=showStatus(reply);
-    if(sendingRun&&running&&!auth){running=false;$('level').value=0;render();message(reason===1?'设定时长已完成，输出已关闭。':fault?'设备定时故障，输出已关闭，请复位检查。':'会话未启动或已结束，请检查设备连接。');}
-    else if(running)message('已连接；控制命令持续发送中。');
-    else message('已连接；输出关闭。');
-  }catch(e){
-    let detail=`通信失败：${e.message}。请核对设备状态；失联后板端将超时关断。`;
-    try{if(online()){const state=showStatus(await status.readValue());if(state.reason===1)detail='设定时长已完成，输出已关闭。';}}catch{}
-    running=false;$('level').value=0;render();message(detail);
+function endRun(state){
+  running=stopping=false;
+  queued=pausedRequest=null;
+  sessionDuration=0;sessionId=state.id;
+  $('confirmLoad').checked=false;
+  $('level').value=0;render();
+  message(state.detail||'会话已结束，输出已关闭。');
+}
+function disconnectNow(info){
+  const previous=device;
+  reset(info);
+  if(previous?.gatt?.connected)previous.gatt.disconnect();
+}
+function packet(op){
+  const data=new Uint8Array(14);
+  data[0]=PROTOCOL;data[4]=op;
+  if(op===START||op===UPDATE){
+    data[1]=mask;data[2]=Number($('level').value);data[3]=mode;
+    data[5]=sessionDuration&255;data[6]=sessionDuration>>8;
+    data[11]=parts;data[12]=phaseUs&255;data[13]=phaseUs>>8;
   }
-  finally{busy=false;if(queued){queued=false;exchange();}}
+  new DataView(data.buffer).setUint32(7,sessionId,true);
+  return data;
 }
-function send(){exchange();}
+// Only a click creates START. A STOP supersedes all unsent commands and
+// blocks another start until the device confirms the stopped state.
+function requestStop(){
+  if(!online())return;
+  running=false;stopping=true;pausedRequest=null;
+  queued=packet(STOP);$('level').value=0;render();message('正在停止，等待设备确认。');
+  pump();
+}
+function update(){
+  if(!online()||!running||stopping)return;
+  const p=packet(UPDATE);
+  if(p[2]===0){pausedRequest=p;queued=null;}
+  else queued=p;
+  pump();
+}
+async function writePacket(c,p){
+  if(c.writeValueWithResponse)await c.writeValueWithResponse(p);
+  else await c.writeValue(p);
+}
+async function pump(){
+  if(inFlight||!online()||(!queued&&!pausedRequest))return;
+  const epoch=generation,writer=cmd,reader=status,p=pausedRequest||queued;
+  if(pausedRequest)pausedRequest=null;else queued=null;
+  const op=p[4];inFlight=true;
+  try{
+    await writePacket(writer,p);
+    if(epoch!==generation||(stopping&&op!==STOP))return;
+    const reply=await reader.readValue();
+    if(epoch!==generation||(stopping&&op!==STOP))return;
+    const state=showStatus(reply);
+    if(!state.auth){
+      if(closing){disconnectNow('已断开。');return;}
+      endRun(state);
+    }else if(op===STOP||state.id!==sessionId||!ready){
+      throw Error('设备状态和控制指令不一致');
+    }else{
+      render(); message('已连接；控制命令持续发送中。');
+    }
+  }catch(e){
+    if(epoch!==generation||(stopping&&op!==STOP))return;
+    // A rejected KEEPALIVE often means a timer already expired. Read the
+    // stop reason without retrying START or resending any setpoint.
+    let state;
+    try{
+      const reply=await reader.readValue();
+      if(epoch!==generation||(stopping&&op!==STOP))return;
+      state=showStatus(reply);
+    }catch{}
+    if(epoch!==generation||(stopping&&op!==STOP))return;
+    if(state&&!state.auth){
+      if(closing){disconnectNow('已断开。');return;}
+      endRun(state);
+      if(!state.detail)message('控制命令未生效，请检查设备。');
+    }else{
+      // Unknown result after a write: do not keep the session alive.
+      disconnectNow('通信失败，连接已断开，请核对设备是否已关闭。'+e.message);
+      $('sOutput').textContent='待确认';
+    }
+  }finally{
+    if(epoch===generation){inFlight=false;if(queued||pausedRequest)pump();}
+  }
+}
 $('connect').onclick=async()=>{
+  if(online()||connecting)return;
+  const epoch=++generation;
+  connecting=true;render();
   try{
     if(!navigator.bluetooth)throw Error('请用支持 Web Bluetooth 的 Chrome/Edge，从 HTTPS 或本机 localhost 打开页面。');
-    $('connect').disabled=true;
-    device=await navigator.bluetooth.requestDevice({filters:[{name:'STIM-EXP-V6'}],optionalServices:[SERVICE]});
-    device.addEventListener('gattserverdisconnected',e=>{if(e.target===device)reset('蓝牙断开。');},{once:true});
-    const server=await device.gatt.connect(),svc=await server.getPrimaryService(SERVICE);
-    const reader=await svc.getCharacteristic(STATUS);
-    showStatus(await reader.readValue());
-    cmd=await svc.getCharacteristic(COMMAND);
-    status=reader;
-    render();message('已连接。选择通路、刺激方式和电流档位，然后点击开始。');
-    timer=setInterval(()=>{if(running)send();},500);
+    const selected=await navigator.bluetooth.requestDevice({filters:[{name:'STIM-EXP-V8'}],optionalServices:[SERVICE]});
+    if(epoch!==generation)return;
+    device=selected;
+    selected.addEventListener('gattserverdisconnected',()=>{if(epoch===generation)reset('蓝牙断开。');},{once:true});
+    const server=await selected.gatt.connect(),svc=await server.getPrimaryService(SERVICE);
+    const reader=await svc.getCharacteristic(STATUS),writer=await svc.getCharacteristic(COMMAND);
+    const reply=await reader.readValue();
+    if(epoch!==generation)return;
+    const state=showStatus(reply);
+    if(state.auth)throw Error('设备报告已有会话，请先确认已停止');
+    sessionId=state.id;cmd=writer;status=reader;connecting=false;
+    render();message(!ready?state.detail:'已连接。选择通路、刺激方式和电流档位，然后点击开始。');
+    timer=setInterval(()=>{
+      if(epoch===generation&&running&&!stopping&&!inFlight&&!queued&&!pausedRequest){
+        queued=packet(KEEPALIVE);pump();
+      }
+    },500);
   }catch(e){
-    const failed=device;device=null;
-    if(failed?.gatt?.connected)failed.gatt.disconnect();
-    reset(`连接失败：${e.message}`);
+    if(epoch===generation)disconnectNow('连接失败。'+e.message);
   }
 };
-$('disconnect').onclick=async()=>{running=false;$('level').value=0;await exchange();device?.gatt?.disconnect();reset('已断开。');};
-$('start').onclick=()=>{const duration=selectedDuration();if(!online()||!mask||Number($('level').value)===0||duration<0)return;sessionDuration=duration;running=true;render();send();};
-$('stop').onclick=()=>{running=false;$('level').value=0;render();send();};
-$('level').oninput=()=>{render();if(running)send();};
-$('modes').onclick=e=>{const b=e.target.closest('button[data-mode]');if(!b)return;const wasRunning=running;mode=Number(b.dataset.mode);render();if(online()&&wasRunning)send();};
+$('disconnect').onclick=()=>{
+  if(inFlight||!online()){disconnectNow('已断开。');return;}
+  closing=true;requestStop();
+};
+$('start').onclick=()=>{
+  const duration=selectedDuration();
+  if(!online()||!ready||running||stopping||inFlight||closing||document.hidden||
+     !valid(parts,phaseUs)||!loadConfirmed()||!mask||Number($('level').value)===0||duration<0)return;
+  sessionDuration=duration;running=true;render();queued=packet(START);pump();
+};
+$('stop').onclick=requestStop;
+$('level').oninput=()=>{render();update();};
+$('modes').onclick=e=>{const b=e.target.closest('button[data-mode]');if(!b)return;mode=Number(b.dataset.mode);render();update();};
 $('timerEnable').onchange=render;
 $('timerMinutes').oninput=render;
 $('timerSeconds').oninput=render;
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&running){running=false;$('level').value=0;render();send();}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&running)requestStop();});
 render();
 </script>
 </body>
